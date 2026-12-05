@@ -5,13 +5,17 @@ import type { ExecutionMetrics } from './ai-execution';
 
 export const AI_MODEL_NAME = 'DeepSeek Flash';
 export const ownerSchema = z.object({ key: z.string().min(1), instanceId: z.uuid() }).strict();
-export const sendSchema = ownerSchema.extend({ requestId: z.uuid(), text: z.string().trim().min(1) });
+export const chatQuoteSchema = z.object({ id: z.uuid(), title: z.string().min(1).max(200), text: z.string().min(1).max(6000) }).strict();
+export type ChatQuote = z.infer<typeof chatQuoteSchema>;
+export const sendSchema = ownerSchema.extend({ requestId: z.uuid(), text: z.string().trim().max(40000),
+  quotes: z.array(chatQuoteSchema).max(8).optional()
+}).refine(value => !!value.text || !!value.quotes?.length, { message: '请输入问题或添加引用。' });
 export type Owner = z.infer<typeof ownerSchema>;
 export type SendInput = z.infer<typeof sendSchema>;
 export type AIResult<T = undefined> = { ok: true; value: T } | { ok: false; message: string };
 export type NoteWrite = { path: string; operation: 'write' | 'edit' };
 export interface ChatEntry {
-  id: string; question: string; answer: string;
+  id: string; question: string; answer: string; quotes?: ChatQuote[];
   model: string;
   status: 'generating' | 'complete' | 'stopped' | 'failed' | 'truncated';
   error?: string; sources: PageSource[]; contextNotice?: string;

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { ChatQuote } from '@shared/contracts/ai';
 import type { ReaderState } from '@shared/contracts/browser';
 import { isYouTubeUrl } from '@shared/contracts/subtitles';
 import { Tabs } from '@renderer/components/Tabs';
@@ -8,12 +9,17 @@ import { Subtitles } from '@renderer/features/subtitles/Subtitles';
 import './reading-assistant.css';
 
 type ReadingTab = 'reading-chat' | 'reading-subtitles';
-export function ReadingAssistant({ collapsed, settingsRevision, modelSelection, modelChanging, onConfigure }: {
-  collapsed: boolean; settingsRevision: number; modelSelection?: ModelSelection; modelChanging: boolean; onConfigure(tab: 'ai' | 'subtitles'): void;
+export function ReadingAssistant({ collapsed, settingsRevision, modelSelection, modelChanging, quotes, onQuotesChange, quoteFocusToken = 0, onConfigure }: {
+  collapsed: boolean; settingsRevision: number; modelSelection?: ModelSelection; modelChanging: boolean;
+  quotes?: ChatQuote[]; onQuotesChange?(quotes: ChatQuote[]): void; quoteFocusToken?: number;
+  onConfigure(tab: 'ai' | 'subtitles'): void;
 }) {
   const [page, setPage] = useState<ReaderState>();
   const [tab, setTab] = useState<ReadingTab>('reading-chat');
   const revision = useRef(-1);
+  useEffect(() => {
+    if (quoteFocusToken > 0) setTab('reading-chat');
+  }, [quoteFocusToken]);
   useEffect(() => {
     let cancelled = false;
     const accept = (next: ReaderState) => {
@@ -34,7 +40,8 @@ export function ReadingAssistant({ collapsed, settingsRevision, modelSelection, 
       <Tabs<ReadingTab> className="reading-tabs" label="伴读视图" value={active} onChange={setTab}
         options={[{ value: 'reading-chat', label: '对话' }, { value: 'reading-subtitles', label: '实时字幕' }]} />
     </div> : null}
-    <AIChat tabbed={youtube} collapsed={collapsed || active !== 'reading-chat'} settingsRevision={settingsRevision} selection={modelSelection} modelChanging={modelChanging} onConfigure={() => onConfigure('ai')} />
+    <AIChat tabbed={youtube} collapsed={collapsed || active !== 'reading-chat'} settingsRevision={settingsRevision} selection={modelSelection} modelChanging={modelChanging}
+      quotes={quotes} onQuotesChange={onQuotesChange} onConfigure={() => onConfigure('ai')} />
     <Subtitles visible={!collapsed && active === 'reading-subtitles'} hidden={collapsed || active !== 'reading-subtitles'}
       settingsRevision={settingsRevision} onConfigure={() => onConfigure('subtitles')} />
   </aside>;

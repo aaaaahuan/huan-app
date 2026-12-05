@@ -39,6 +39,7 @@ export const terrainJobStatusSchema = z.object({
 export const terrainJobSummarySchema = terrainJobStatusSchema.extend({
   name: z.string(),
   date: z.string(),
+  track_distance_km: z.number().nonnegative().optional(),
   photo_count: z.number().int().nonnegative(),
   house_count: z.number().int().nonnegative(),
   uncertain_houses: z.number().int().nonnegative(),
@@ -66,8 +67,15 @@ export type TerrainUpload = z.infer<typeof terrainUploadSchema>;
 export type TerrainExportModel = z.infer<typeof terrainExportModelSchema>;
 
 // 只验证 summary 所需字段；其余历史元数据原样接受。
+const optionalRouteDistance = z.number().nonnegative().optional().catch(undefined);
 export const terrainMetadataSchema = z.object({
-  route_info: z.object({ name: z.string().optional(), date: z.string().optional() }).passthrough().optional(),
+  route_info: z.object({
+    name: z.string().optional(),
+    date: z.string().optional(),
+    track_distance_km: optionalRouteDistance,
+    calculated_distance_km: optionalRouteDistance,
+    recorded_distance_km: optionalRouteDistance
+  }).passthrough().optional(),
   photos: z.object({ total: z.number().int().nonnegative().optional() }).passthrough().optional(),
   houses: z.object({ placed_points: z.array(z.unknown()).optional() }).passthrough().optional()
 }).passthrough();

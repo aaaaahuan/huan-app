@@ -1,10 +1,11 @@
 // 设置的共享结构与接口；不在此处执行文件读写或依赖 Electron。
 import { z } from 'zod';
 import { defaultModelSelection, modelSelectionSchema } from './models';
+import { defaultSelectionActionsSettings, selectionActionsSettingsSchema } from './selection-actions';
 
-export const SYSTEM_PAGES = ['reading', 'translation', 'algorithms', 'terrain', 'ideas', 'studio'] as const;
+export const SYSTEM_PAGES = ['reading', 'translation', 'algorithms', 'engineering', 'terrain', 'ideas', 'studio'] as const;
 export type SystemPage = typeof SYSTEM_PAGES[number];
-export const SYSTEM_PAGE_NAMES: Record<SystemPage, string> = { reading: '阅读', translation: '翻译', algorithms: '算法训练', terrain: '地形', ideas: '灵感大脑', studio: '3d工作台' };
+export const SYSTEM_PAGE_NAMES: Record<SystemPage, string> = { reading: '阅读', translation: '翻译', algorithms: '算法训练', engineering: '工程学习', terrain: '地形', ideas: '灵感大脑', studio: '3d工作台' };
 const visibleTabsSchema = z.array(z.enum(SYSTEM_PAGES)).min(1, '至少显示一个顶部 Tab。')
   .refine(tabs => new Set(tabs).size === tabs.length, '顶部 Tab 不能重复。');
 
@@ -20,6 +21,7 @@ export type SessionMode = z.infer<typeof sessionModeSchema>;
 export const defaultSessionModes = (): SessionModes => ({ x: 'memory', reddit: 'memory', youtube: 'memory', wechat: 'memory', anthropic: 'memory', zhihu: 'memory', other: 'memory' });
 export const settingsSchema = z.object({
   version: z.literal(1),
+  engineeringTabIntroduced: z.boolean().default(false),
   visibleTabs: visibleTabsSchema.default(() => [...SYSTEM_PAGES]),
   sources: z.object({ x: sourceSchema, reddit: sourceSchema, youtube: sourceSchema,
     wechat: sourceSchema.default({ enabled: false, path: '' }), anthropic: sourceSchema.default({ enabled: false, path: '' }), zhihu: sourceSchema.default({ enabled: false, path: '' }), other: sourceSchema.default({ enabled: false, path: '' }) }).strict(),
@@ -38,18 +40,19 @@ export const settingsSchema = z.object({
   openai: z.object({ credentialId: z.uuid().nullable(), consentVersion: z.number().int().min(0).max(3) })
     .default({ credentialId: null, consentVersion: 0 }),
   subtitles: z.object({ credentialId: z.uuid().nullable(), consentVersion: z.number().int().min(0).max(1) })
-    .default({ credentialId: null, consentVersion: 0 })
+    .default({ credentialId: null, consentVersion: 0 }),
+  selectionActions: selectionActionsSettingsSchema.default(defaultSelectionActionsSettings)
 }).strict();
 export type Settings = z.infer<typeof settingsSchema>;
 export type Platform = typeof PLATFORMS[number];
 // 每次返回新对象，首次启动不猜测用户路径，也不自动启用未配置的来源。
 export function defaultSettings(): Settings {
-  return { studio: { dataDir: '' }, version: 1, visibleTabs: [...SYSTEM_PAGES], terrain: { dataDir: '' }, sources: {
+  return { engineeringTabIntroduced: true, studio: { dataDir: '' }, version: 1, visibleTabs: [...SYSTEM_PAGES], terrain: { dataDir: '' }, sources: {
     x: { enabled: false, path: '' }, reddit: { enabled: false, path: '' },
     youtube: { enabled: false, path: '' }, wechat: { enabled: false, path: '' }, anthropic: { enabled: false, path: '' }, zhihu: { enabled: false, path: '' }, other: { enabled: false, path: '' }
   }, sessions: defaultSessionModes(), notesPath: '', model: defaultModelSelection(), localModel: { modelPath: '', serverPath: '' },
   ai: { credentialId: null, consentVersion: 0 }, openai: { credentialId: null, consentVersion: 0 },
-  subtitles: { credentialId: null, consentVersion: 0 } };
+  subtitles: { credentialId: null, consentVersion: 0 }, selectionActions: defaultSelectionActionsSettings() };
 }
 // revision 为磁盘内容摘要；null 表示尚无配置文件，不是配置读取失败。
 export type SettingsResult =

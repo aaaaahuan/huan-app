@@ -6,13 +6,14 @@ import { Tabs } from '@renderer/components/Tabs';
 import { SourceCard } from './SourceCard';
 import { SessionCard } from './SessionCard';
 import { AICard } from './AICard';
+import { SelectionActionsCard } from './SelectionActionsCard';
 import { SubtitleCard } from './SubtitleCard';
 import { Input } from '@renderer/components/Input';
 import { TerrainCard } from './TerrainCard';
 import './settings.css';
 
 export function SettingsPanel({ onClose, onSaved, initialTab = 'sources' }: {
-  onClose(): void; onSaved(): void; initialTab?: 'sources' | 'ai' | 'subtitles' | 'terrain';
+  onClose(): void; onSaved(): void; initialTab?: 'sources' | 'ai' | 'selection' | 'subtitles' | 'terrain';
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState<Settings>();
@@ -25,7 +26,7 @@ export function SettingsPanel({ onClose, onSaved, initialTab = 'sources' }: {
   const [message, setMessage] = useState('');
   const [fields, setFields] = useState<Partial<Record<Platform, string>>>({});
   const [confirmClose, setConfirmClose] = useState(false);
-  const [tab, setTab] = useState<'navigation' | 'sources' | 'sessions' | 'ai' | 'subtitles' | 'terrain'>(initialTab);
+  const [tab, setTab] = useState<'navigation' | 'sources' | 'sessions' | 'ai' | 'selection' | 'subtitles' | 'terrain'>(initialTab);
   const [keyChange, setKeyChange] = useState<string | null>();
   const [openaiKeyChange, setOpenAIKeyChange] = useState<string | null>();
   const [openaiMessage, setOpenAIMessage] = useState('');
@@ -156,8 +157,8 @@ export function SettingsPanel({ onClose, onSaved, initialTab = 'sources' }: {
       <form className="settings-form" onSubmit={(event) => { event.preventDefault(); void save(); }}>
         <div className="settings-layout">
         <div className="settings-navigation">
-        <Tabs<'navigation' | 'sources' | 'sessions' | 'ai' | 'subtitles' | 'terrain'> className="settings-tabs" label="设置分类" orientation="vertical" value={tab} onChange={setTab} disabled={busy || confirmClose}
-          options={[{ value: 'navigation', label: '顶部导航' }, { value: 'sources', label: '收藏来源' }, { value: 'sessions', label: '登录与隐私' }, { value: 'ai', label: 'AI 伴读' }, { value: 'subtitles', label: '字幕服务' }, { value: 'terrain', label: '地形与模型' }]} />
+        <Tabs<'navigation' | 'sources' | 'sessions' | 'ai' | 'selection' | 'subtitles' | 'terrain'> className="settings-tabs" label="设置分类" orientation="vertical" value={tab} onChange={setTab} disabled={busy || confirmClose}
+          options={[{ value: 'navigation', label: '顶部导航' }, { value: 'sources', label: '收藏来源' }, { value: 'sessions', label: '登录与隐私' }, { value: 'ai', label: 'AI 伴读' }, { value: 'selection', label: '划词工具' }, { value: 'subtitles', label: '字幕服务' }, { value: 'terrain', label: '地形与模型' }]} />
         </div>
         <div className="settings-body">
           <div id="navigation-panel" role="tabpanel" aria-labelledby="navigation-tab" hidden={tab !== 'navigation'}>
@@ -207,6 +208,16 @@ export function SettingsPanel({ onClose, onSaved, initialTab = 'sources' }: {
                   ...previous, localModel: { ...previous.localModel, ...change }
                 } : previous)}
                 onTest={() => void testKey()} message={aiMessage} />
+            </fieldset> : <p>正在读取设置…</p>}
+          </div>
+          <div role="tabpanel" id="selection-panel" aria-labelledby="selection-tab" hidden={tab !== 'selection'}>
+            <p className="settings-description">按模块独立配置划选文本后的浮动操作能力，保存后立即生效，无需重启。</p>
+            <p className="settings-note">划词工具仅在阅读、工程学习与翻译三个板块启用，不会干扰算法训练、灵感大脑或 3D/地形工作台。</p>
+            {draft ? <fieldset className="settings-sources" disabled={busy || confirmClose}>
+              <SelectionActionsCard
+                value={draft.selectionActions}
+                onChange={selectionActions => setDraft(previous => previous ? { ...previous, selectionActions } : previous)}
+              />
             </fieldset> : <p>正在读取设置…</p>}
           </div>
           <div role="tabpanel" id="subtitles-panel" aria-labelledby="subtitles-tab" hidden={tab !== 'subtitles'}>

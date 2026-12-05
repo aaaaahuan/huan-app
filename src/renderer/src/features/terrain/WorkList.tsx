@@ -49,7 +49,9 @@ export function WorkList({ library, loading, error, selectedId, onSelect, onRefr
         {library && !error && !rows.length ? <p role="status">{library.jobs.length ? `没有名称匹配「${query.trim()}」的作品` : '第一段旅程，从上传轨迹开始。'}</p> : null}
         <ul className="terrain-work-items">{rows.map(job => <li key={job.id}>
           <Button className="terrain-work-card" aria-current={selectedId === job.id ? 'true' : undefined} onClick={() => onSelect(job.id)}>
-            <strong>{job.name || job.filename}</strong><span>{job.date || job.id}</span><small>{workFacts(job)}</small>
+            <strong>{job.name || job.filename}</strong>
+            <span>{job.track_distance_km !== undefined ? `${job.track_distance_km.toFixed(1)} km · ` : ''}{job.date || job.id}</span>
+            <small>{workFacts(job)}</small>
           </Button>
           <div className="terrain-work-menu"><ActionMenu label={`${job.name} 的作品菜单`} items={[
             { id: 'summary', label: '查看生成摘要', icon: 'file-text' },

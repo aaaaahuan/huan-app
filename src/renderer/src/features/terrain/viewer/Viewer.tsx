@@ -24,7 +24,12 @@ export function Viewer({ id, active, onRetry, retrying }: { id: string; active: 
   const [legend, setLegend] = useState<{ id: number; name: string; hex: string }[]>([]);
   const [downloading, setDownloading] = useState<'stl' | '3mf' | null>(null), [ready, setReady] = useState(false);
   const [linkedFormat, setLinkedFormat] = useState<'stl' | '3mf' | null>(null);
+  const [dragMode, setDragMode] = useState<'rotate' | 'pan'>('rotate');
+  const navigation = useRef<OrbitControls | null>(null);
   const downloadRequest = useRef<symbol | null>(null);
+  useEffect(() => {
+    if (navigation.current) navigation.current.mouseButtons.LEFT = dragMode === 'pan' ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+  }, [dragMode, ready]);
   useEffect(() => {
     const element = host.current;
     if (!element) return;
@@ -43,7 +48,7 @@ export function Viewer({ id, active, onRetry, retrying }: { id: string; active: 
         available: meta.feature_status?.[key]?.state !== 'failed', reason: meta.feature_status?.[key]?.state === 'failed' ? meta.feature_status[key].error ?? '生成失败' : undefined
       })));
       renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.outputColorSpace = THREE.SRGBColorSpace;
-      renderer.domElement.setAttribute('aria-label', '三维地形，拖动旋转，滚轮缩放'); renderer.domElement.tabIndex = 0; element.append(renderer.domElement);
+      renderer.domElement.setAttribute('aria-label', '三维地形，可切换拖动旋转或平移，右键拖动或方向键平移，滚轮缩放'); renderer.domElement.tabIndex = 0; element.append(renderer.domElement);
       const camera = new THREE.PerspectiveCamera(36, 1, .1, 3000); camera.up.set(0, 0, 1);
       const material = new THREE.MeshStandardMaterial({ color: '#C6CBB5', roughness: .85 });
       const mesh = new THREE.Mesh(new THREE.BufferGeometry(), material); scene.add(mesh);
@@ -56,7 +61,7 @@ export function Viewer({ id, active, onRetry, retrying }: { id: string; active: 
           if (!alive) { const discarded = new THREE.Scene(); discarded.add(linkedObject); disposeScene(discarded); return; }
           scene.add(linkedObject); mesh.visible = false;
         } else { mesh.geometry.dispose(); mesh.geometry = new STLLoader().parse(await read('terrain.stl','models')); }
-        if (alive) setStatus('已加载关联模型 · 可拖动旋转，下载保留原文件');
+        if (alive) setStatus('已加载关联模型 · 下载保留原文件');
       } else if (meta.native_core_only) {
         mesh.geometry.dispose(); mesh.geometry = new STLLoader().parse(await read('terrain.stl', 'models'));
         if (alive) setStatus('DEM 核心 · 路线、地表、房屋与刻度尚未构建');
@@ -75,6 +80,7 @@ export function Viewer({ id, active, onRetry, retrying }: { id: string; active: 
       mesh.geometry.computeBoundingBox(); const box = linkedObject ? new THREE.Box3().setFromObject(linkedObject) : mesh.geometry.boundingBox!, center = box.getCenter(new THREE.Vector3());
       if (box.isEmpty() || !Number.isFinite(box.min.z)) throw new Error('关联模型没有可显示的几何');
       orbit = new OrbitControls(camera, renderer.domElement); orbit.target.copy(center); orbit.enableDamping = true; orbit.listenToKeyEvents(renderer.domElement); orbit.minDistance = 15; orbit.maxDistance = 1000; orbit.maxPolarAngle = Math.PI * .495;
+      orbit.enablePan = true; orbit.screenSpacePanning = true; orbit.zoomToCursor = true; navigation.current = orbit;
       const resetView = () => { const factor = Math.max(1, .95 / camera.aspect) * 1.15 * (meta.linked_model ? Math.max(...box.getSize(new THREE.Vector3()).toArray()) / 180 : 1); camera.position.set(center.x + 190 * factor, center.y - 245 * factor, center.z + 240 * factor); orbit?.target.copy(center); orbit?.update(); };
       reset.current = resetView; toggle.current = key => features?.toggle(key);
       const resize = () => { if (!renderer) return; const w = Math.max(1, element.clientWidth), h = Math.max(1, element.clientHeight); camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h); };
@@ -85,7 +91,7 @@ export function Viewer({ id, active, onRetry, retrying }: { id: string; active: 
       animate.current();
       setReady(true);
     })().catch(e => { if (alive) { setError(e instanceof Error ? e.message : '预览加载失败'); setStatus(''); } else { features?.dispose(); source?.dispose(); disposeScene(scene); } });
-    return () => { alive = false; downloadRequest.current = null; animate.current = () => {}; pause.current = () => {}; cancelAnimationFrame(frame); observer?.disconnect(); orbit?.dispose(); features?.dispose(); source?.dispose(); disposeScene(scene); renderer?.dispose(); renderer?.domElement.remove(); toggle.current = () => {}; reset.current = () => {}; };
+    return () => { alive = false; downloadRequest.current = null; navigation.current = null; animate.current = () => {}; pause.current = () => {}; cancelAnimationFrame(frame); observer?.disconnect(); orbit?.dispose(); features?.dispose(); source?.dispose(); disposeScene(scene); renderer?.dispose(); renderer?.domElement.remove(); toggle.current = () => {}; reset.current = () => {}; };
   }, [id]);
   async function download(format: 'stl' | '3mf') {
     if (downloadRequest.current || !ready) return;
@@ -103,7 +109,13 @@ export function Viewer({ id, active, onRetry, retrying }: { id: string; active: 
     finally { if (downloadRequest.current === request) { downloadRequest.current = null; setDownloading(null); } }
   }
   return <div className="terrain-native-viewer" data-job={id}>
-    <div className="terrain-viewer-actions"><Button onClick={() => reset.current()}>重置视角</Button><Button disabled={!ready || !!downloading || linkedFormat === '3mf'} onClick={() => void download('stl')}>{downloading === 'stl' ? '正在导出…' : '下载 STL'}</Button><Button disabled={!ready || !!downloading || linkedFormat === 'stl'} onClick={() => void download('3mf')}>{downloading === '3mf' ? '正在导出…' : '下载 3MF'}</Button></div>
+    <div className="terrain-viewer-actions">
+      <div className="terrain-navigation-modes" role="group" aria-label="模型拖动方式">
+        <Button disabled={!ready} aria-pressed={dragMode === 'rotate'} onClick={() => setDragMode('rotate')}>旋转</Button>
+        <Button disabled={!ready} aria-pressed={dragMode === 'pan'} onClick={() => setDragMode('pan')}>平移</Button>
+      </div>
+      <Button disabled={!ready} onClick={() => reset.current()}>重置视角</Button><Button disabled={!ready || !!downloading || linkedFormat === '3mf'} onClick={() => void download('stl')}>{downloading === 'stl' ? '正在导出…' : '下载 STL'}</Button><Button disabled={!ready || !!downloading || linkedFormat === 'stl'} onClick={() => void download('3mf')}>{downloading === '3mf' ? '正在导出…' : '下载 3MF'}</Button>
+    </div>
     <div className="terrain-feature-controls" aria-label="预览图层">{controls.map(c => <span className="terrain-feature-tag" key={c.key} tabIndex={c.reason ? 0 : undefined}>
       <Button disabled={!c.available || !!downloading} aria-pressed={c.enabled} title={c.reason} onClick={() => toggle.current(c.key)}>{featureNames[c.key]}{c.reason ? '（失败）' : ''}</Button>
       {c.reason ? <span className="terrain-feature-popover">{c.reason}<p>重试会重跑整单，复用 DEM 缓存，需要几分钟。</p><Button disabled={retrying} onClick={onRetry}>重试</Button></span> : null}
@@ -113,6 +125,7 @@ export function Viewer({ id, active, onRetry, retrying }: { id: string; active: 
       return !key[p.id] || !controls.length || controls.some(c => c.key === key[p.id] && c.enabled);
     }).map(p => <span key={p.id}><i style={{ background: p.hex }} />{p.name.split(' / ').at(-1)}</span>)}</div>
     <p role={error ? 'alert' : 'status'}>{error || status}</p>
-    <div className="terrain-canvas-host" ref={host} />
+    <p>左键拖动{dragMode === 'pan' ? '平移' : '旋转'} · 右键拖动平移 · 滚轮围绕鼠标缩放 · 聚焦模型后方向键平移</p>
+    <div className="terrain-canvas-host" data-drag-mode={dragMode} ref={host} />
   </div>;
 }

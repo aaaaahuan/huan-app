@@ -8,6 +8,7 @@ import { getJob } from './library';
 import { pathModelDirectory } from '@main/model-library';
 import { readJobStatus } from './assets';
 import { directory, pendingStages, writeBytes, writeJson } from './pipeline/state';
+import { parseTrack, readTrackKml } from './pipeline/tracks';
 
 export interface TerrainRecord { id: string; name: string; date: string; track: string; model: string; line: number }
 const project = process.env.HUAN_TERRAIN_NOTES_DIR || join(homedir(), 'Library/Mobile Documents/iCloud~md~obsidian/Documents/huan-space/project/huan-project/huan-path');
@@ -155,8 +156,25 @@ export async function usesCachedPreview(root: string, record: TerrainRecord, mod
     return equal;
   } catch (error) { if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return false; throw error; }
 }
+// 没有建模缓存时读取原轨迹，同一版本的文件只解析一次，避免列表轮询反复计算。
+const trackDistances = new Map<string, { revision: string; distance: Promise<number | undefined> }>();
+async function readTrackDistance(track: string) {
+  const path = recordPath(track);
+  const info = await stat(path).catch(() => undefined);
+  if (!info?.isFile()) return undefined;
+  const revision = `${info.size}:${info.mtimeMs}:${info.ctimeMs}`;
+  const cached = trackDistances.get(path);
+  if (cached?.revision === revision) return cached.distance;
+  const distance = readTrackKml(path).then(raw => {
+    const km = parseTrack(raw, basename(path)).info.track_distance_km;
+    return Number.isFinite(km) ? km : undefined;
+  }).catch(() => undefined);
+  trackDistances.set(path, { revision, distance });
+  return distance;
+}
+
 export async function recordSummary(root: string, record: TerrainRecord): Promise<TerrainJobSummary> {
-  let state;
+  let state: TerrainJobSummary;
   try { state = await getJob(root, record.id); }
   catch (error) {
     if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
@@ -164,6 +182,7 @@ export async function recordSummary(root: string, record: TerrainRecord): Promis
   }
   const model = await existingModel(record);
   return { ...state, name: record.name, date: record.date, model_path: record.model, track_path: record.track,
+    track_distance_km: state.track_distance_km ?? await readTrackDistance(record.track),
     ...(model && (!['running','queued'].includes(state.status) || state.started_at === 0) ? { status: 'completed' as const } : {}),
     ...(model ? { model_revision: String((await stat(model)).mtimeMs), model_format: extname(model).slice(1).toLowerCase() as 'stl' | '3mf' } : {}) };
 }

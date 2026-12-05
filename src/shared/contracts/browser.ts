@@ -1,5 +1,6 @@
 // 原页容器的跨进程契约：只允许选择已有收藏和固定导航动作，不提供任意脚本执行接口。
 import { z } from 'zod';
+import type { ChatQuote } from './ai';
 import type { Platform, SessionModes } from './settings';
 
 export const readerStateSchema = z.object({
@@ -34,4 +35,5 @@ export interface BrowserAPI {
   overlay(value: boolean): Promise<{ image: string; bounds: { x: number; y: number; width: number; height: number } } | undefined>;
   suspend(value: boolean): Promise<void>;
   onState(listener: (state: ReaderState) => void): () => void;
+  onSelectionQuote(listener: (quote: ChatQuote) => void): () => void;
 }

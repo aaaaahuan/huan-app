@@ -54,5 +54,14 @@
 .session-actions .ui-button{white-space:nowrap}
 .session-actions>span{font-size:11px;color:var(--muted,#61736a)}
 .session-feedback{font-size:12px;line-height:1.8;padding:10px 12px;background:var(--surface-muted,#f4f8f5);border-radius:8px;color:var(--accent,#2c6244)}
+.selection-config-card .source-heading{align-items:flex-start;margin-bottom:12px}
+.selection-config-desc{margin:4px 0 0}
+.selection-config-badge{flex-shrink:0;font-size:11px;padding:3px 8px;border-radius:999px;background:var(--surface-muted,#f4f8f5);color:var(--muted,#61736a);border:1px solid var(--border,#dde6e0)}
+.selection-config-badge.is-active{background:#e6efe9;color:var(--accent,#2c6244);border-color:#c6d9cc}
+.selection-config-options{display:grid;gap:10px}
+.selection-config-row{display:flex;flex-direction:column;gap:3px;padding:10px 12px;border-radius:8px;background:var(--surface-muted,#f4f8f5)}
+.selection-config-row .settings-note{margin:0 0 0 22px}
+.selection-config-checkbox{font-size:13px;font-weight:500;color:var(--text,#25342c);cursor:pointer}
+.selection-config-note{margin:10px 0 0}
 @media(max-width:760px){.settings-dialog{width:calc(100vw - 32px);height:calc(100vh - 40px);max-height:calc(100vh - 40px)}.settings-layout{grid-template-columns:148px minmax(0,1fr)}.settings-body{padding:20px}.settings-navigation{padding:16px 8px}.settings-tabs button{padding:10px 12px}#sessions-panel .settings-sources{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.settings-header,.settings-footer{padding-left:18px;padding-right:18px}.settings-footer{gap:12px;flex-wrap:wrap}.settings-footer>div{margin-left:auto}.discard-prompt{align-items:flex-start;flex-direction:column;padding:12px 18px}.source-path-row{flex-wrap:wrap}.source-path-row .ui-input{flex-basis:100%}}

@@ -22,6 +22,10 @@ export function createSettingsStore(directory: string) {
       const text = await readFile(path, 'utf8');
       const parsed = settingsSchema.safeParse(JSON.parse(text));
       if (!parsed.success) throw parsed.error;
+      if (!parsed.data.engineeringTabIntroduced) {
+        if (!parsed.data.visibleTabs.includes('engineering')) parsed.data.visibleTabs.push('engineering');
+        parsed.data.engineeringTabIntroduced = true;
+      }
       return { ok: true, settings: parsed.data, revision: digest(text) };
     } catch (error) {
       if (missing(error)) return { ok: true, settings: defaultSettings(), revision: null };

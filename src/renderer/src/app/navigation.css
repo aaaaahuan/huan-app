@@ -50,3 +50,11 @@
   .navigation-item.ui-button { min-width: 0; padding: 6px 10px; white-space: nowrap; }
   .titlebar-actions { gap: 4px; }
 }
+
+/* 新增工程学习后为顶部导航预留空间，避免与模型选择器重叠。 */
+.system-navigation { position: static; transform: none; margin-left: auto; min-width: 0; }
+.navigation-item.ui-button { min-width: 0; padding-inline: 11px; white-space: nowrap; }
+@media (max-width: 1150px) {
+  .navigation-item.ui-button { padding-inline: 7px; font-size: 12px; }
+  .model-switcher { width: 148px; }
+}

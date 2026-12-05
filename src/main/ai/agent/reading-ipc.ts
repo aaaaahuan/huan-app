@@ -92,6 +92,8 @@ export function registerReading(window: BrowserWindow, host: ReturnType<typeof c
 
     return result(() => {
       const request = sendSchema.parse(input);
+      // 工程阅读只携带用户主动选择的引用，不混入收藏页面与字幕。
+      if (request.key === 'engineering') return chat.send(request);
       const subtitles = host.isSuspended() ? undefined : subtitleSnapshot();
       const capture = host.freezeSnapshot();
       return chat.send(request, async (signal, model, recordApprovalDecision) => {

@@ -16,11 +16,13 @@ export async function optionalJson<T>(root: string, id: string, parts: string[],
 export async function getJob(dataRoot: string, id: string) {
   const status = await readJobStatus(dataRoot, id);
   const meta = await optionalJson(dataRoot, id, ['web', 'metadata.json'], terrainMetadataSchema);
+  const route = meta?.route_info;
   const houses = await optionalJson(dataRoot, id, ['data', 'photo_houses.json'], terrainPhotoHousesSchema);
   return terrainJobSummarySchema.parse({
     ...status,
     name: status.name || meta?.route_info?.name || status.filename,
     date: meta?.route_info?.date ?? '',
+    track_distance_km: route?.track_distance_km ?? route?.calculated_distance_km ?? route?.recorded_distance_km,
     photo_count: meta?.photos?.total ?? houses?.points?.filter(point => point.reviewed_original).length ?? 0,
     house_count: meta?.houses?.placed_points?.length ?? 0,
     uncertain_houses: houses?.points?.filter(point => point.has_house === 'uncertain').length ?? 0,

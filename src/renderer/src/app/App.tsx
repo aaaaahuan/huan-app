@@ -1,11 +1,14 @@
+import { EngineeringLearning } from '@renderer/features/engineering/EngineeringLearning';
 import { useNativeOverlay } from './useNativeOverlay';
-import { SelectionTranslation } from '@renderer/features/translation/SelectionTranslation';
+import { SelectionActionsHost } from '@renderer/features/selection-actions/SelectionActionsHost';
+import { useChatQuotes } from '@renderer/features/ai-chat/useChatQuotes';
 import { Ideas } from '@renderer/features/ideas/Ideas';
 import { Studio } from '@renderer/features/studio/Studio';
 // 应用外壳：协调收藏选择、原页阅读与设置弹窗，不参与远程网页内部逻辑。
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { Bookmark, BookmarkLibrary } from '@shared/contracts/bookmarks';
 import { SYSTEM_PAGES, PLATFORM_NAMES } from '@shared/contracts/settings';
+import { defaultSelectionActionsSettings, resolveModuleSelectionActions, type SelectionActionsSettings } from '@shared/contracts/selection-actions';
 import { SettingsPanel } from '@renderer/features/settings/SettingsPanel';
 import { BookmarkList } from '@renderer/features/bookmarks/BookmarkList';
 import { Reader } from '@renderer/features/reader/Reader';
@@ -35,12 +38,13 @@ export function App() {
   const modelPending = useRef(false);
   const modelVersion = useRef(0);
   const [visibleTabs, setVisibleTabs] = useState<SystemPage[]>([...SYSTEM_PAGES]);
+  const [selectionActions, setSelectionActions] = useState<SelectionActionsSettings>(defaultSelectionActionsSettings);
   const [activePage, setActivePage] = useState<SystemPage>('reading');
   const [navigationBusy, setNavigationBusy] = useState(false);
   const navigationPending = useRef(false);
   // 下列界面状态仅保留在本轮运行中，不写回 Obsidian 或收藏副本。
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<'sources' | 'ai' | 'subtitles' | 'terrain'>('sources');
+  const [settingsTab, setSettingsTab] = useState<'sources' | 'ai' | 'selection' | 'subtitles' | 'terrain'>('sources');
   const [feedback, setFeedback] = useState('');
   const [collapsed, setCollapsed] = useState(false);
   const [aiCollapsed, setAICollapsed] = useState(false);
@@ -50,6 +54,23 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [readBusy, setReadBusy] = useState(false);
   const readPending = useRef(false);
+  const readingContainerRef = useRef<HTMLDivElement>(null);
+  const [readingQuoteFocusToken, setReadingQuoteFocusToken] = useState(0);
+  const { quotes: readingQuotes, setQuotes: setReadingQuotes, addQuote: addReadingQuote } = useChatQuotes({
+    onAdded: () => {
+      setFocusLayout(undefined);
+      setPanelPriority('right');
+      setAICollapsed(false);
+      setReadingQuoteFocusToken(value => value + 1);
+    },
+    onError: setFeedback
+  });
+
+  useEffect(() => {
+    return window.huanApp.browser.onSelectionQuote(quote => {
+      addReadingQuote(quote);
+    });
+  }, [addReadingQuote]);
 
   useEffect(() => {
     if (modelPending.current) return;
@@ -69,6 +90,7 @@ export function App() {
       if (cancelled) return;
       if (!result.ok) { setFeedback(result.message); return; }
       const tabs = result.settings.visibleTabs;
+      setSelectionActions(result.settings.selectionActions);
       const first = SYSTEM_PAGES.find(page => tabs.includes(page))!;
       if (!tabs.includes(activePage)) {
         try {
@@ -114,7 +136,7 @@ export function App() {
   const enabled = library?.sources.some((source) => source.state !== 'disabled');
   const hasItems = library?.sources.some((source) => source.items.length > 0);
   const failures = library?.sources.filter((source) => source.state === 'cached' || source.state === 'error') ?? [];
-  async function openSettings(tab: 'sources' | 'ai' | 'subtitles' | 'terrain' = 'sources') {
+  async function openSettings(tab: 'sources' | 'ai' | 'selection' | 'subtitles' | 'terrain' = 'sources') {
     // 原生视图不受 DOM z-index 约束，确认隐藏后才能打开设置对话框。
     try { await window.huanApp.browser.suspend(true); setFeedback(''); setSettingsTab(tab); setSettingsOpen(true); }
     catch (error) { setError(String(error)); }
@@ -165,7 +187,6 @@ export function App() {
     }
   }
   return <div className="workspace-shell">
-    <SelectionTranslation scope={`${activePage}:${selectedId}:${settingsOpen}:${JSON.stringify(modelSelection)}`} enabled={!!modelSelection && !modelSaving && !settingsOpen} />
     <div className="titlebar">
       <span className="navigation-brand">huan</span>
       <Navigation visibleTabs={visibleTabs} active={activePage} busy={navigationBusy || settingsOpen} onChange={page => void navigate(page)} />
@@ -181,7 +202,16 @@ export function App() {
     <div className="application-body">
     <div className="application-content">
     {feedback ? <div className="settings-feedback" role="status">{feedback}</div> : null}
-    <div className="reading-system" hidden={activePage !== 'reading'}>
+    <div ref={readingContainerRef} className="reading-system" hidden={activePage !== 'reading'}>
+    <SelectionActionsHost
+      scope={`reading:${selectedId}:${JSON.stringify(modelSelection)}`}
+      containerRef={readingContainerRef}
+      active={activePage === 'reading' && !settingsOpen}
+      actions={resolveModuleSelectionActions(selectionActions, 'reading')}
+      translateReady={!!modelSelection && !modelSaving && !settingsOpen}
+      onQuote={addReadingQuote}
+      getQuoteTitle={() => selected?.title || '阅读伴读'}
+    />
     {error || library?.warning || failures.length ? <div className="library-alert" role="alert">
       {error ? <p>{error}</p> : null}{library?.warning ? <p>{library.warning}</p> : null}
       {failures.map((source) => <p key={source.platform}>{PLATFORM_NAMES[source.platform]}：{source.message}</p>)}
@@ -206,15 +236,20 @@ export function App() {
             {...panels.limits.right} direction={-1} onStart={x => panels.start('right', x)} onMove={panels.move}
             onEnd={panels.end} onChange={value => panels.change('right', value)} /> : null}
           <ReadingAssistant collapsed={panels.hideRight}
-            settingsRevision={revision} modelSelection={modelSelection} modelChanging={modelSaving} onConfigure={tab => void openSettings(tab)} />
+            settingsRevision={revision} modelSelection={modelSelection} modelChanging={modelSaving}
+            quotes={readingQuotes} onQuotesChange={setReadingQuotes} quoteFocusToken={readingQuoteFocusToken}
+            onConfigure={tab => void openSettings(tab)} />
         </>}>
         <ReadingPlaceholder loading={loading} enabled={!!enabled} hasItems={!!hasItems}
           failed={!!(error || failures.length || library?.warning)} onConfigure={() => void openSettings()} />
       </Reader>
     </div>
+    <EngineeringLearning active={activePage === 'engineering'} blocked={settingsOpen} settingsRevision={revision} modelSelection={modelSelection} modelChanging={modelSaving}
+      selectionActions={resolveModuleSelectionActions(selectionActions, 'engineering')} onConfigure={() => void openSettings('ai')} />
     <Ideas active={activePage === 'ideas'} />
     <Studio active={activePage === 'studio'} />
-    <Translation active={activePage === 'translation'} selection={modelSelection} modelChanging={modelSaving} />
+    <Translation active={activePage === 'translation'} blocked={settingsOpen} selection={modelSelection} modelChanging={modelSaving}
+      selectionActions={resolveModuleSelectionActions(selectionActions, 'translation')} />
     <Terrain active={activePage === 'terrain'} settingsRevision={revision} onOpenSettings={() => { setSettingsTab('terrain'); void openSettings('terrain'); }} />
     <AlgorithmTraining active={activePage === 'algorithms'} blocked={settingsOpen || navigationBusy} />
     </div>

@@ -1,6 +1,7 @@
 // 主进程与 preload 共用的通道名称；保持纯常量，避免给沙箱 preload 引入运行时依赖。
 // 请求使用 invoke/handle，browser.state 使用 send/on 推送状态；处理函数仍归属各业务模块。
 export const IPC_CHANNELS = {
+  engineering: { load: 'huan-app:engineering:load', save: 'huan-app:engineering:save', environment: 'huan-app:engineering:environment', prepare: 'huan-app:engineering:prepare', run: 'huan-app:engineering:run', cancel: 'huan-app:engineering:cancel', solution: 'huan-app:engineering:solution', quiz: 'huan-app:engineering:quiz', openInTrae: 'huan-app:engineering:open-in-trae' },
   studio: { list: 'huan-app:studio:list', read: 'huan-app:studio:read', photos: 'huan-app:studio:photos' },
   ideas: { get: 'huan-app:ideas:get', append: 'huan-app:ideas:append', getDraft: 'huan-app:ideas:get-draft', saveDraft: 'huan-app:ideas:save-draft' },
   terrain: {
@@ -52,6 +53,7 @@ export const IPC_CHANNELS = {
     layout: 'huan-app:browser:layout',
     suspend: 'huan-app:browser:suspend',
     overlay: 'huan-app:browser:overlay',
-    state: 'huan-app:browser:state'
+    state: 'huan-app:browser:state',
+    selectionQuote: 'huan-app:browser:selection-quote'
   }
 } as const;

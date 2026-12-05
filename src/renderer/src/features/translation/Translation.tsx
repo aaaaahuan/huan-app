@@ -1,14 +1,15 @@
 import { Phonetic } from './Phonetic';
-import './selection-translation.css';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { type TranslationDirection, type TranslationResult, type TranslationStatus } from '@shared/contracts/translation';
 import type { ExecutionMetrics as ExecutionMetricsData } from '@shared/contracts/ai-execution';
 import { selectedModelName, type ModelSelection } from '@shared/contracts/models';
+import type { ResolvedSelectionActions } from '@shared/contracts/selection-actions';
 import { Button, IconButton } from '@renderer/components/Button';
 import { Select } from '@renderer/components/Select';
 import { Icon } from '@renderer/components/Icon';
 import { LoadingIndicator } from '@renderer/components/LoadingIndicator';
 import { ExecutionMetrics } from '@renderer/components/ExecutionMetrics';
+import { SelectionActionsHost } from '@renderer/features/selection-actions/SelectionActionsHost';
 import { EnglishStudy } from './EnglishStudy';
 import { Vocabulary } from './Vocabulary';
 import './translation.css';
@@ -16,7 +17,11 @@ import './translation.css';
 const directions = [{ value: 'en-zh', label: '英语' }, { value: 'zh-en', label: '中文' }] as const;
 const modelLabels = { unloaded: '未加载', loading: '加载中', ready: '就绪', failed: '服务失败' };
 
-export function Translation({ active, selection, modelChanging }: { active: boolean; selection?: ModelSelection; modelChanging: boolean }) {
+export function Translation({ active, blocked = false, selection, modelChanging, selectionActions }: {
+  active: boolean; blocked?: boolean; selection?: ModelSelection; modelChanging: boolean;
+  selectionActions: ResolvedSelectionActions;
+}) {
+  const rootRef = useRef<HTMLElement>(null);
   const [modal, setModal] = useState<'study' | 'vocabulary'>();
   const [direction, setDirection] = useState<TranslationDirection>('en-zh');
   const [draft, setDraft] = useState('');
@@ -117,7 +122,14 @@ export function Translation({ active, selection, modelChanging }: { active: bool
     catch (failure) { setError(String(failure)); }
   }
 
-  return <section className="translation-page" hidden={!active} aria-labelledby="translation-title">
+  return <section ref={rootRef} className="translation-page" hidden={!active} aria-labelledby="translation-title">
+    <SelectionActionsHost
+      scope={`translation:${direction}:${JSON.stringify(selection)}`}
+      containerRef={rootRef}
+      active={active && !blocked && !modal}
+      actions={{ translate: selectionActions.translate, quote: false }}
+      translateReady={!!selection && !modelChanging && !blocked}
+    />
     <div className="translation-content">
       <header className="translation-heading">
         <h1 id="translation-title">翻译</h1>

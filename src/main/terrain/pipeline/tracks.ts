@@ -128,10 +128,15 @@ export function parseTrack(raw: Uint8Array, filename: string) {
   const info = { track_distance_km: trackDistance / 1000, name: text(doc, 'name') || basename(filename).replace(/\.(kml|kmz)$/i, ''), date, point_count: coordinates.length, epsg: (lat < 0 ? 32700 : 32600) + zone, utm_zone: zone, hemisphere: lat < 0 ? 'S' : 'N', bounds_wgs84: geographic, bounds_projected: bounds, photo_points: photos, segments: segments.map(s => s.length), missing_altitude: missingAltitude, warnings: segments.length > 1 ? ['多个 Track 段按导出顺序连接，段间停录空隙可能形成连接线'] : [] };
   return { info, coordinates };
 }
+export async function readTrackKml(path: string) {
+  const kmz = path.toLowerCase().endsWith('.kmz');
+  const file = await stat(path);
+  if (!file.isFile() || file.size > (kmz ? 150_000_000 : MAX_XML)) throw new Error('轨迹文件无效或大小超限');
+  return extractKml(await readFile(path), kmz);
+}
+
 export async function parseJobTrack(job: string, inputFile: string, filename: string) {
-  const path = join(job, inputFile);
-  if ((await stat(path)).size > (inputFile.endsWith('.kmz') ? 150_000_000 : MAX_XML)) throw new Error('轨迹文件大小超限');
-  const raw = extractKml(await readFile(path), inputFile.endsWith('.kmz'));
+  const raw = await readTrackKml(join(job, inputFile));
   const parsed = parseTrack(raw, filename);
   await writeBytes(join(job, 'data/source.kml'), raw);
   await writeBytes(join(job, 'data/route.kml'), `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="${K}" xmlns:gx="${G}"><Document><gx:Track>${parsed.coordinates.map(p => `<gx:coord>${p.join(' ')}</gx:coord>`).join('')}</gx:Track></Document></kml>`);

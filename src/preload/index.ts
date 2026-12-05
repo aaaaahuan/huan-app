@@ -6,6 +6,17 @@ import type { HuanAppAPI } from '@shared/contracts/app';
 
 // 通道名固定在这里；页面不能自行指定任意 IPC 通道或直接调用文件系统。
 const api: HuanAppAPI = {
+  engineering: Object.freeze({
+    load: () => ipcRenderer.invoke(IPC_CHANNELS.engineering.load),
+    save: input => ipcRenderer.invoke(IPC_CHANNELS.engineering.save, input),
+    environment: () => ipcRenderer.invoke(IPC_CHANNELS.engineering.environment),
+    prepare: () => ipcRenderer.invoke(IPC_CHANNELS.engineering.prepare),
+    run: input => ipcRenderer.invoke(IPC_CHANNELS.engineering.run, input),
+    cancel: () => ipcRenderer.invoke(IPC_CHANNELS.engineering.cancel),
+    solution: id => ipcRenderer.invoke(IPC_CHANNELS.engineering.solution, id),
+    quiz: input => ipcRenderer.invoke(IPC_CHANNELS.engineering.quiz, input),
+    openInTrae: input => ipcRenderer.invoke(IPC_CHANNELS.engineering.openInTrae, input)
+  } satisfies HuanAppAPI['engineering']),
   ideas: Object.freeze({ getDraft: () => ipcRenderer.invoke(IPC_CHANNELS.ideas.getDraft), saveDraft: (draft: Parameters<HuanAppAPI['ideas']['saveDraft']>[0]) => ipcRenderer.invoke(IPC_CHANNELS.ideas.saveDraft, draft), get: () => ipcRenderer.invoke(IPC_CHANNELS.ideas.get), append: (input: Parameters<HuanAppAPI['ideas']['append']>[0]) => ipcRenderer.invoke(IPC_CHANNELS.ideas.append, input) }),
   studio: Object.freeze({
     list: () => ipcRenderer.invoke(IPC_CHANNELS.studio.list),
@@ -125,6 +136,11 @@ const api: HuanAppAPI = {
       const handler = (_event: Electron.IpcRendererEvent, state: Parameters<typeof listener>[0]) => listener(state);
       ipcRenderer.on(IPC_CHANNELS.browser.state, handler);
       return () => ipcRenderer.removeListener(IPC_CHANNELS.browser.state, handler);
+    },
+    onSelectionQuote: (listener) => {
+      const handler = (_event: Electron.IpcRendererEvent, quote: Parameters<typeof listener>[0]) => listener(quote);
+      ipcRenderer.on(IPC_CHANNELS.browser.selectionQuote, handler);
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.browser.selectionQuote, handler);
     }
   } satisfies HuanAppAPI['browser'])
 };

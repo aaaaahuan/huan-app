@@ -1,0 +1,10 @@
+.translation-phonetic {
+  font-family: system-ui, sans-serif;
+  color: var(--muted, #61736a);
+  font-size: 14px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 150px;
+  overflow: auto;
+}

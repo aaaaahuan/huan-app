@@ -1,3 +1,4 @@
+import { registerEngineering } from '@main/engineering';
 import { attachRemoteSelection } from '@main/translation/remote-selection';
 import { registerStudio } from '@main/studio';
 import { registerIdeas } from '@main/ideas';
@@ -15,6 +16,7 @@ import { registerBrowser } from '@main/browser/ipc';
 import { createPlatformSessions } from '@main/browser/sessions';
 import { prepareBrowserSessionDirectory } from '@main/browser/session-paths';
 import { defaultSessionModes, defaultSettings } from '@shared/contracts/settings';
+import { defaultSelectionActionsSettings } from '@shared/contracts/selection-actions';
 import { registerReading } from '@main/ai/agent/reading-ipc';
 import { registerModelControls } from '@main/ai/core/model-controls-ipc';
 import { setReadSchema } from '@shared/contracts/bookmarks';
@@ -112,6 +114,7 @@ if (!app.requestSingleInstanceLock()) {
     };
 
     // 注册设置模块和浏览器模块的 IPC 事件处理函数。
+    const engineering = registerEngineering(window, app.getPath('userData'), assertTrusted);
     const settings = createSettingsStore(app.getPath('userData'));
     // 算法清单只使用约定的本机 Obsidian 文件，renderer 不能指定任意读写路径。
     const algorithmVault = join(app.getPath('home'), 'Library', 'Mobile Documents',
@@ -170,12 +173,23 @@ if (!app.requestSingleInstanceLock()) {
     registerModelControls(window, settings, assertTrusted, keyTestAgent, keyTestKeys);
     const reading = registerReading(window, pageHost, settings, assertTrusted, subtitles.snapshot, readingAgent);
     const translation = registerTranslation(contents, assertTrusted, localModel, translateAgent, lookupAgent);
+    let readingSelectionActions = initialSettings.ok
+      ? initialSettings.settings.selectionActions.reading
+      : defaultSelectionActionsSettings().reading;
     let detachSelection: (() => void) | undefined;
     pageHost.observeContents(remote => {
       detachSelection?.();
-      detachSelection = remote ? attachRemoteSelection(remote, translation, () => !pageHost.isSuspended() && window!.isVisible()) : undefined;
+      detachSelection = remote ? attachRemoteSelection(
+        remote,
+        translation,
+        () => ({ visible: !pageHost.isSuspended() && window!.isVisible(), ...readingSelectionActions }),
+        quote => {
+          if (!contents.isDestroyed()) contents.send(IPC_CHANNELS.browser.selectionQuote, quote);
+        }
+      ) : undefined;
     });
     registerSettings(window, settings, assertTrusted, async value => {
+      readingSelectionActions = value.selectionActions.reading;
       await terrain.configure(value.terrain.dataDir);
       await subtitles.configure(value);
       await bookmarks.update(value);
@@ -191,6 +205,7 @@ if (!app.requestSingleInstanceLock()) {
     app.on('will-quit', event => {
       event.preventDefault();
       finalizingQuit ??= (async () => {
+        await engineering.close();
         await ideas.flush().catch(error => console.error('Idea writes flush failed', error));
         await terrain.close().catch(error => console.error('Terrain shutdown failed', error));
         try { translation.close(); }
