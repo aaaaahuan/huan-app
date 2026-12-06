@@ -3,9 +3,17 @@ import { Button } from '@renderer/components/Button';
 import { ExternalLink } from '@renderer/components/ExternalLink';
 import { MarkdownPreview } from '@renderer/components/MarkdownPreview';
 import type { LearningState, LessonProgress } from '@shared/contracts/engineering';
-import type { LearningLesson } from '@shared/engineering/course';
+import type { LearningLesson, LessonDeliverable } from '@shared/engineering/course';
+import { MALL_CORE_TABLES } from '@shared/engineering/mysql/mall-schema';
 import { ConceptSteps } from './ConceptSteps';
 import { InlineText } from './InlineText';
+
+const DELIVERABLE_ACTION_LABEL: Record<LessonDeliverable['items'][number]['action'], string> = {
+  add: '新增建表',
+  evolve: '结构演进',
+  index: '索引调优',
+  service: '服务实现'
+};
 
 type BodySegment =
   | { kind: 'markdown'; text: string }
@@ -107,6 +115,58 @@ export function ReadingArticle({ lesson, progress, onOpenLink, onStateChange }: 
       <p className="learning-scenario-problem"><InlineText text={lesson.scenario.problem} /></p>
       <p className="learning-scenario-impact"><strong>设计要点与失控后果：</strong><InlineText text={lesson.scenario.impact} /></p>
     </section>
+
+    {lesson.deliverable ? (
+      <section className="learning-deliverable-card" aria-label="本节演进闭环与固定产出">
+        <div className="learning-deliverable-head">
+          <div>
+            <span className="learning-eyebrow">② 本节研发闭环与固定产出</span>
+            <p className="learning-deliverable-inherited">
+              <strong>继承前序基线：</strong>
+              <InlineText text={lesson.deliverable.inherited} />
+            </p>
+          </div>
+          <span className="learning-deliverable-count">
+            {lesson.deliverable.mallTables.length} / {MALL_CORE_TABLES.length} 核心表已就位
+          </span>
+        </div>
+
+        <ul className="learning-deliverable-list">
+          {lesson.deliverable.items.map(item => (
+            <li key={`${item.action}-${item.target}`} className="learning-deliverable-item">
+              <span className={`learning-action-badge is-${item.action}`}>
+                {DELIVERABLE_ACTION_LABEL[item.action]}
+              </span>
+              <code>{item.target}</code>
+              <span><InlineText text={item.detail} /></span>
+            </li>
+          ))}
+        </ul>
+
+        <div className="learning-deliverable-meta">
+          <div><strong>服务与代码产出：</strong><InlineText text={lesson.deliverable.serviceOutput} /></div>
+          <div><strong>沙箱验收标准：</strong><InlineText text={lesson.deliverable.verificationGoal} /></div>
+        </div>
+
+        <div className="learning-schema-map" aria-label="小欢甄选 14 表渐进构建图谱">
+          {MALL_CORE_TABLES.map(table => {
+            const active = lesson.deliverable?.mallTables.includes(table) ?? false;
+            const touched = lesson.deliverable?.items.some(item =>
+              new RegExp(`\\b${table}\\b`).test(item.target)
+            ) ?? false;
+            return (
+              <span
+                key={table}
+                className={`learning-schema-chip${active ? ' is-active' : ''}${touched ? ' is-touched' : ''}`}
+                title={touched ? `${table}（本节新增或演进）` : active ? `${table}（继承基线表）` : `${table}（后续章节构建）`}
+              >
+                {table}
+              </span>
+            );
+          })}
+        </div>
+      </section>
+    ) : null}
 
     <ConceptSteps key={lesson.id} lessonId={lesson.id} />
 

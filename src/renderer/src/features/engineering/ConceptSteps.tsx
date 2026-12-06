@@ -396,7 +396,7 @@ const flows: Record<string, { title: string; subtitle: string; steps: VisualStep
       {
         action: '1. FROM → WHERE（先把下架商品挡在门外）',
         lanes: [
-          { label: '1. FROM shelf_spus', value: '读入全部商品（含下架商品 status=0）' },
+          { label: '1. FROM spus', value: '读入全部商品（含下架商品 status=0）' },
           { label: '2. WHERE status = 1', value: '先过滤掉下架商品，绝不让它混进销量排行', tone: 'ok' },
           { label: '常见坑', value: '此时 SELECT 里的别名还没诞生，WHERE 里不能引用 SELECT 别名！', tone: 'warn' }
         ],
@@ -405,11 +405,11 @@ const flows: Record<string, { title: string; subtitle: string; steps: VisualStep
       {
         action: '2. WINDOW（按类目切块，但不折叠明细行！）',
         lanes: [
-          { label: 'PARTITION BY category', value: '把数据按 audio / keyboard 切成独立小分组' },
-          { label: 'ORDER BY sales DESC, id ASC', value: '每个类目内部按销量降序贴上排名号 rn = 1, 2, 3…', tone: 'ok' },
+          { label: 'PARTITION BY backend_cat_id', value: '把数据按后台类目 101 / 102 切成独立小分组' },
+          { label: 'ORDER BY sales_count DESC, id ASC', value: '每个类目内部按销量降序贴上排名号 rn = 1, 2, 3…', tone: 'ok' },
           { label: '对比 GROUP BY', value: 'GROUP BY 会把同组多行压成 1 行；窗口函数保留每一款商品细节！', tone: 'ok' }
         ],
-        why: '窗口函数让你既能拿到类目内排名，又能同时保留每款商品的 id、标题和价格。'
+        why: '窗口函数让你既能拿到类目内排名，又能同时保留每款商品的 id、标题和销量。'
       },
       {
         action: '3. 外层 CTE 过滤 rn <= 2',
@@ -447,74 +447,74 @@ const flows: Record<string, { title: string; subtitle: string; steps: VisualStep
     ]
   },
   'db-composite-leftmost': {
-    title: '联合索引列序生死线：范围列在前 vs 等值列在前',
-    subtitle: '对比 (created_at, user_id, status) 与 (user_id, status, created_at) 在 B+Tree 叶子上的排布',
+    title: '货架多维筛选列序生死线：范围列在前 vs 等值列在前',
+    subtitle: '对比 skus(price_cents, backend_cat_id, on_sale) 与 (backend_cat_id, on_sale, price_cents) 的 B+Tree 排布',
     steps: [
       {
-        action: '1. 错误列序：(created_at, user_id, status)',
+        action: '1. 错误列序：(price_cents, backend_cat_id, on_sale)',
         lanes: [
-          { label: '范围条件 created_at >= 10-01', value: '10-01 后混杂了 user=1..100 所有人的订单', tone: 'danger' },
-          { label: '后续列 user_id / status', value: '在物理上完全无序！B+Tree 被当场截断！', tone: 'danger' },
-          { label: '结果', value: '被迫扫描 2000+ 行再逐行过滤 + 额外 Sort 排序', tone: 'danger' }
+          { label: '范围条件 price_cents BETWEEN 5000 AND 30000', value: '50~300 元区间混杂了全商城所有类目和下架 SKU', tone: 'danger' },
+          { label: '后续列 backend_cat_id / on_sale', value: '在 B+Tree 叶子上完全无序！最左前缀在此当场截断！', tone: 'danger' },
+          { label: '结果', value: '被迫扫几千行再逐行过滤 + 额外 FileSort 排序', tone: 'danger' }
         ],
-        why: '就像按出生日期排好的花名册，查“10月后出生的姓张的人”只能把10月后所有人从头翻到尾。'
+        why: '就像按价格排好顺序的传单，要找“50~300 元内的耳机”只能把整个价格区间从头翻到尾。'
       },
       {
-        action: '2. 黄金列序：(user_id, status, created_at)',
+        action: '2. 黄金列序：(backend_cat_id, on_sale, price_cents)',
         lanes: [
-          { label: '等值锁死 user_id=42, status=2', value: '两次二分直接跳到极小连续区间', tone: 'ok' },
-          { label: '范围列 created_at >= 10-01', value: '在此区间内严格递增有序，顺手读完即止！', tone: 'ok' },
-          { label: '免费赠品', value: '天然满足 ORDER BY created_at，彻底消除 Sort 文件排序！', tone: 'ok' }
+          { label: '等值锁死 cat=102, on_sale=1', value: '两次二分直接空降极小连续区间', tone: 'ok' },
+          { label: '范围/排序列 price_cents', value: '在此区间内严格递增有序，扫完边界即停！', tone: 'ok' },
+          { label: '免费赠品', value: '天然满足 ORDER BY price_cents ASC，彻底消灭 Using filesort！', tone: 'ok' }
         ],
-        why: '记住铁律：等值过滤列（=）放前面，范围/排序列（>, <, ORDER BY）放最后！'
+        why: '记住铁律：等值过滤列（=）放前面，范围/排序列（BETWEEN, >, ORDER BY）放最后！'
       }
     ]
   },
   'db-covering-icp': {
-    title: '只看目录不翻正文：覆盖索引与索引下推（ICP）',
-    subtitle: '对比普通回表、ICP 引擎层过滤与覆盖索引零回表的 I/O 差距',
+    title: '只看目录不翻正文：skus 覆盖索引与索引下推（ICP）',
+    subtitle: '对比回表翻 220B spec_desc 正文 vs 联合覆盖索引零回表的 I/O 差距',
     steps: [
       {
-        action: '1. 普通索引 (merchant_id, status) 查 SUM(amount)',
+        action: '1. 普通索引 idx_cat_sale(backend_cat_id, on_sale) 统计货盘',
         lanes: [
-          { label: '二级索引命中', value: '找到 250 条符合 merchant_id=7 AND status=1 的主键' },
-          { label: '随机回表 250 次', value: '拿着 250 个 id 去聚簇页翻出完整行（连带读入 300B memo）', tone: 'danger' },
-          { label: 'I/O 成本', value: '触碰上百个分散的 16KB 数据页', tone: 'danger' }
+          { label: '二级索引命中', value: '找到几百条符合 backend_cat_id=102 AND on_sale=1 的主键' },
+          { label: '随机回表几百次', value: '拿着每个 id 去聚簇页翻整行（顺带把 220B spec_desc 读进内存）', tone: 'danger' },
+          { label: 'I/O 成本', value: '触碰上百个分散的 16KB 聚簇数据页', tone: 'danger' }
         ],
-        why: '虽然命中了索引，但为了取一个 4 字节的 amount 竟要回表翻 250 次大正文页！'
+        why: '明明只算在售 SKU 货值 SUM(price_cents * stock)，却为回表白白读入大段规格描述！'
       },
       {
-        action: '2. 升级覆盖索引 (merchant_id, status, amount)',
+        action: '2. 升级覆盖索引 idx_cover(backend_cat_id, on_sale, price_cents, stock)',
         lanes: [
-          { label: '二级索引叶子', value: '直接顺手存着 (merchant_id, status, amount, id)', tone: 'ok' },
-          { label: '回表次数', value: '0 次！（EXPLAIN 显示 Covering index / Using index）', tone: 'ok' },
-          { label: 'I/O 成本', value: '顺序扫 1~2 个极薄的目录页就瞬间算完 SUM(amount)', tone: 'ok' }
+          { label: '二级索引叶子', value: '目录页里直接存齐 (cat, on_sale, price_cents, stock, id)', tone: 'ok' },
+          { label: '回表次数', value: '0 次！（EXPLAIN 显示 Covering index scan）', tone: 'ok' },
+          { label: 'I/O 成本', value: '顺序扫 1~2 个极薄索引页直接算出总额', tone: 'ok' }
         ],
-        why: '把高频聚合/列表字段追加到联合索引尾部（同时严禁 SELECT *），能把读吞吐拉升一个数量级！'
+        why: '把聚合和列表展示字段追加进联合索引尾部（严禁 SELECT *），能让类目货盘与价格筛选飞起来！'
       }
     ]
   },
   'db-deep-pagination': {
-    title: '货架瀑布流第 501 页：OFFSET 10000 丢弃灾难 vs Keyset 游标',
-    subtitle: '直观感受为什么翻越深越慢，以及 WHERE id > last_id 为何恒定 0.1ms',
+    title: '货架瀑布流第 501 页：spus OFFSET 10000 灾难 vs Keyset 游标',
+    subtitle: '直观感受为什么翻越深越慢，以及 WHERE id > last_id 为何恒定毫秒级',
     steps: [
       {
-        action: '1. 传统页码：LIMIT 20 OFFSET 10000',
+        action: '1. 传统页码：FROM spus LIMIT 20 OFFSET 10000',
         lanes: [
-          { label: 'InnoDB 扫描', value: '从第 1 行老老实实扫到第 10,020 行', tone: 'danger' },
+          { label: 'InnoDB 扫描', value: '从第 1 款商品老老实实扫到第 10,020 款', tone: 'danger' },
           { label: 'Server 层丢弃', value: '把辛辛苦苦读出的前 10,000 行全部扔掉！', tone: 'danger' },
-          { label: '并发副作用', value: '翻页期间有新商品插入时，上下页还会重复/漏行', tone: 'warn' }
+          { label: '并发副作用', value: '翻页期间上新商品时，下一页还会重复/漏款', tone: 'warn' }
         ],
-        why: 'B+Tree 节点不记录子树行数，OFFSET N 永远是 O(N) 线性扫描！'
+        why: 'B+Tree 节点不记录子树行数，OFFSET N 永远是 O(N) 线性扫描加丢弃！'
       },
       {
         action: '2. Keyset 游标：WHERE id > 10000 ORDER BY id LIMIT 20',
         lanes: [
-          { label: 'B+Tree 定位', value: '3 次页比较直接精准空降到 id=10001！', tone: 'ok' },
-          { label: '顺链读取', value: '沿着叶页指针顺手读 20 行立刻停止（实际仅扫 20 行）', tone: 'ok' },
-          { label: '复杂度与一致性', value: '恒定 O(log Total + 20)，且永不因新插入重复/漏行！', tone: 'ok' }
+          { label: 'B+Tree 定位', value: '3 次页比较精准空降到 id=10001！', tone: 'ok' },
+          { label: '顺链读取', value: '沿着叶页指针顺手读 20 款商品立刻停止', tone: 'ok' },
+          { label: '复杂度与一致性', value: '恒定 O(log Total + 20)，上新也不重复/不漏行！', tone: 'ok' }
         ],
-        why: '非唯一排序列（如 created_at）记得把主键拼进元组：(created_at, id) < (?, ?)！'
+        why: '前端无限下拉货架一定要传入上一页最后一条游标 (last_sort_val, last_id)，告别 OFFSET！'
       }
     ]
   },
@@ -704,6 +704,359 @@ const flows: Record<string, { title: string; subtitle: string; steps: VisualStep
           { label: '对外服务', value: '数据回到绝对一致状态', tone: 'ok' }
         ],
         why: '这就是关系型数据库真正可靠的核心基石：前滚已提交、回滚未提交。'
+      }
+    ]
+  },
+  'db-schema-types': {
+    title: '为什么小欢甄选把商品拆成 spus + skus，且金额必须存整数分？',
+    subtitle: '从 DOUBLE 浮点误差与大宽表冗余，走向主明细领域拆表与精准定长数据类型',
+    steps: [
+      {
+        action: '1. 踩坑原罪：单张大表 + DOUBLE(10,2) 价格',
+        lanes: [
+          { label: '0.1 + 0.2 二进制精度丢损', value: '促销券满减后变成 19.8999999998，财务对账永久差 1 分！', tone: 'danger' },
+          { label: '1 款手机 12 种色容配重复存 12 份标题', value: '改一次商品标题锁住全部 12 行规格，极其脆弱！', tone: 'danger' }
+        ],
+        why: '商品域第一准则：SPU 管“共用描述与归类”，SKU 管“独立规格/价格/可售库存”，钱用 INT UNSIGNED 分！'
+      },
+      {
+        action: '2. 生产级 MVP：spus（1）→ skus（N）',
+        lanes: [
+          { label: 'spus 主表', value: 'spu_code / title / subtitle / status（聚合商品骨架）', tone: 'ok' },
+          { label: 'skus 售卖表', value: 'sku_code UNIQUE / price_cents BIGINT|INT UNSIGNED / stock', tone: 'ok' },
+          { label: '字符集与排序规则', value: 'utf8mb4mb4 + DATETIME(3) 毫秒时间，零精度失真', tone: 'ok' }
+        ],
+        why: 'Day 1 建出干净的 spus/skus 边界，后续货架、订单、库存预占全围绕这两张核心表生长！'
+      }
+    ]
+  },
+  'db-row-overflow': {
+    title: '6KB 详情 HTML 塞进 spus 的代价 vs 冷热垂直拆表（spu_details）',
+    subtitle: '揭开 InnoDB 16KB 聚簇页里“列表页也被富文本拖死”的物理真相',
+    steps: [
+      {
+        action: '1. 胖行灾难：detail_html (TEXT 6KB) 直接放进 spus',
+        lanes: [
+          { label: '单页只能塞 2~3 款商品', value: '本来 1 页 16KB 能放 80 行卡片，被详情图链接直接占满！', tone: 'danger' },
+          { label: '全表膨胀数倍 + 溢出页链', value: 'C 端货架根本不读 detail_html，却被迫拉全页污染 Buffer Pool', tone: 'danger' }
+        ],
+        why: 'InnoDB 按 16KB 数据页整页换入内存！冷字段留在热表里就是在绑架整个货架缓存命中率。'
+      },
+      {
+        action: '2. 冷热垂直拆分：spus（热瘦表）+ spu_details（冷详情表）',
+        lanes: [
+          { label: 'spus 瘦身 + ALGORITHM=COPY 重建', value: '剥离 detail_html 并收缩聚簇页，表体积立降 >85%！', tone: 'ok' },
+          { label: 'spu_details(spu_id PK, detail_html)', value: '只在点进商品详情页时按主键点查一次', tone: 'ok' }
+        ],
+        why: '注意 MySQL 8 DROP COLUMN 默认是 INSTANT 元数据操作，只有重建表页（COPY/OPTIMIZE）才会真正释放物理空间！'
+      }
+    ]
+  },
+  'db-uuid-page-split': {
+    title: '订单表 orders 主键大对决：随机 UUID v4 vs 单调递增 BIGINT',
+    subtitle: '看清随机主键如何在 B+Tree 叶子中间“硬插”并引爆 50% 页裂膨胀',
+    steps: [
+      {
+        action: '1. 随机 UUID 主键插入 orders_uuid_legacy',
+        lanes: [
+          { label: '插到已满的中间页', value: '为了腾出位置必须申请新 16KB 页并搬走一半订单！', tone: 'danger' },
+          { label: '连锁负面效应', value: '页填充率跌到 ~55%，二级索引还额外多背 36B 字符串主键！', tone: 'danger' }
+        ],
+        why: '乱序主键让 B+Tree 既发生频繁物理页分裂，又因随机写热点打爆自有服务器磁盘 IOPS。'
+      },
+      {
+        action: '2. 生产最优解：自增/趋势 BIGINT id + UNIQUE uk_order_no',
+        lanes: [
+          { label: '聚簇索引顺序追加', value: '新订单永远紧贴最右页尾写入，接近 0 分裂！', tone: 'ok' },
+          { label: '对外暴露 order_no', value: '单号用有序业务号 + uk_order_no，兼顾顺序 I/O 与防枚举！', tone: 'ok' }
+        ],
+        why: '内部聚簇用 8 字节有序整型、外部单号走唯一二级索引，是电商订单表的黄金双主键范式。'
+      }
+    ]
+  },
+  'db-tx-savepoint': {
+    title: '订单事务中的 SAVEPOINT 局部回滚：扣优惠失败不丢整张草稿单',
+    subtitle: '追踪 orders + order_items 快照原子落盘与内部检查点的精准协同',
+    steps: [
+      {
+        action: '1. 写入 orders 主单与 order_items 价格快照 → 打下 SAVEPOINT',
+        lanes: [
+          { label: 'order_items 价格快照', value: '写死 unit_price_cents 与 spu_title_snap，隔绝日后调价！', tone: 'ok' },
+          { label: 'SAVEPOINT after_items', value: '在事务账本上记录安全水位点', tone: 'ok' }
+        ],
+        why: '历史订单必须冻结购买瞬间的商品名和成交单价，绝不能直接关联可变的 `skus.price_cents`。'
+      },
+      {
+        action: '2. 尝试附加积分抵扣失败 → ROLLBACK TO SAVEPOINT after_items',
+        lanes: [
+          { label: '局部撤销附加动作', value: '抵扣流水撤销，但主订单 orders 与 order_items 快照安然无恙！', tone: 'ok' },
+          { label: '降级标记并 COMMIT', value: '原价落单或重试其它券，一气呵成无脏状态！', tone: 'ok' }
+        ],
+        why: 'SAVEPOINT 让你无需把一个业务事务拆碎成两个破坏原子性的独立事务。'
+      }
+    ]
+  },
+  'db-explain-joins': {
+    title: 'EXPLAIN FORMAT=TREE 透视：spus JOIN skus 怎么选驱动表？',
+    subtitle: '看清 Nested Loop Join 外层循环 vs 内层 B+Tree 探针的时间复杂度天壤之别',
+    steps: [
+      {
+        action: '1. 无 idx_spu_sale 时的 Nested Loop 噩梦',
+        lanes: [
+          { label: '外层驱动 spus', value: '每拿 1 款商品…', tone: 'warn' },
+          { label: '内层被驱动 skus', value: '居然没有 (spu_id, on_sale) 索引，每次都要全扫 skus！', tone: 'danger' }
+        ],
+        why: '外层 N 行 × 内层 M 行直接退化成 O(N×M)，上千款商品就把 CPU 跑满！'
+      },
+      {
+        action: '2. 建 idx_spu_sale(spu_id, on_sale, price_cents) + 过滤小结果集驱动',
+        lanes: [
+          { label: 'EXPLAIN 显示 Index lookup', value: '内层每次仅需 O(log M) 树高二分定位该 SPU 下的在售 SKU！', tone: 'ok' },
+          { label: '小结果集驱动原则', value: '先用条件把外层缩到几十行，再走索引探针查大表！', tone: 'ok' }
+        ],
+        why: '永远优先看 EXPLAIN FORMAT=TREE 的 actual time 与 loops 乘积，不要只猜 SQL 谁大谁小。'
+      }
+    ]
+  },
+  'db-row-lock-opt': {
+    title: '爆款秒杀扣库存：FOR UPDATE 排长队 vs 条件单句 UPDATE CAS',
+    subtitle: '同样防超卖，为什么少 1 次网络往返的单句更新能把热点并发扛高数倍',
+    steps: [
+      {
+        action: '1. 传统多步悲观锁：BEGIN → SELECT ... FOR UPDATE → 应用算 → UPDATE → COMMIT',
+        lanes: [
+          { label: '锁持有跨度', value: '横跨 2~3 次应用与 DB 网络往返！', tone: 'warn' },
+          { label: '热点 SKU 行锁排队', value: '前面只要卡顿 20ms，后面上千协程全部卡在行锁上耗尽连接池！', tone: 'danger' }
+        ],
+        why: '事务内停留在 Go 代码里的时间，都会算进这把热点行 X 锁的占用时长！'
+      },
+      {
+        action: '2. 单句原子扣减 + 版本号 CAS',
+        lanes: [
+          { label: 'UPDATE skus SET stock=stock-?, version=version+1 WHERE id=? AND stock>=?', value: '引擎层加锁 → 验库存 → 扣减 → 放锁一气呵成！', tone: 'ok' },
+          { label: '看 RowsAffected()', value: '影响行数为 1 即成功，为 0 直接返回库存不足，绝不超卖！', tone: 'ok' }
+        ],
+        why: '能靠单句 `WHERE stock >= ?` 与 `version` CAS 一把完成的动作，就别白白把事务拉长！'
+      }
+    ]
+  },
+  'db-sql-safety': {
+    title: '货架陈列 M:N 坑位表 + 字符串拼接注入 vs 参数化 (?)',
+    subtitle: '追踪黑客传入 `\' OR \'1\'=\'1\' -- ` 时词法解析器如何把未公开货架泄露出去',
+    steps: [
+      {
+        action: '1. 危险拼接：fmt.Sprintf("... WHERE shelf_code = \'%s\' AND visible = 1", input)',
+        lanes: [
+          { label: '拼接结果 SQL', value: "WHERE shelf_code = '' OR '1'='1' -- ' AND visible = 1", tone: 'danger' },
+          { label: 'AND visible = 1 去哪了', value: '被 -- 注释符整段屏蔽！全表隐藏货架直接拖出！', tone: 'danger' }
+        ],
+        why: '把用户输入直接拼进 SQL 字符串，等同让用户自己编写你的 SQL 语法树！'
+      },
+      {
+        action: '2. 安全做法：? 参数化绑定 + Go sql.NullString',
+        lanes: [
+          { label: '协议层传参 ?', value: '语法树预先编译锁定，input 仅作为纯字面值查 shelf_code', tone: 'ok' },
+          { label: '可空副标题 & 查无结果', value: 'sql.NullString 防 NULL Scan 崩，errors.Is(err, sql.ErrNoRows) 优雅回 404', tone: 'ok' }
+        ],
+        why: '记住：值用 `?`，列名/排序方向用 Go `switch` 白名单，同时在 shelf_items 用 uk_shelf_spu 锁住 M:N 唯一挂载。'
+      }
+    ]
+  },
+  'db-index-traps': {
+    title: '索引失效真相：为什么建了 idx_barcode 和 idx_brand 还是全表扫？',
+    subtitle: '揭开隐式类型转换 CAST(col AS DOUBLE) 与 MySQL 8 函数索引 ((expr)) 的工作方式',
+    steps: [
+      {
+        action: '1. 踩雷查询：WHERE barcode = 69000000420 或 LOWER(brand_code) = "xh-420-pro"',
+        lanes: [
+          { label: 'VARCHAR 列传整数', value: 'MySQL 内部改写为 CAST(barcode AS DOUBLE)，索引列被包裹失效！', tone: 'danger' },
+          { label: '列上套函数 LOWER()', value: 'B+Tree 树按原串排序，树里找不到小写加工后的值！', tone: 'danger' }
+        ],
+        why: '凡是在索引列自身身上套转换或函数的条件，优化器一律无法直接沿 B+Tree 二分定位。'
+      },
+      {
+        action: '2. 精准修复：参数类型严格对齐 + 双括号函数索引 ((LOWER(brand_code)))',
+        lanes: [
+          { label: "传字符串 '69000000420'", value: '直接走 idx_barcode B+Tree 点查 1 行，0 隐式转换！', tone: 'ok' },
+          { label: '((LOWER(brand_code)))', value: 'MySQL 8 在索引目录持久化全小写值，大小写不敏感毫秒检索！', tone: 'ok' }
+        ],
+        why: '每次怀疑索引失效，跑完 EXPLAIN 紧跟着执行 SHOW WARNINGS 就能一眼抓出内部改写。'
+      }
+    ]
+  },
+  'db-stats-analyze': {
+    title: '99.5% 健康库存走全表扫、0.5% 缺货告警走索引：CBO 优化器算账过程',
+    subtitle: '直观对比“顺序扫 97 个连续数据页”与“随机跳跃回表 3,980 次”的成本高低',
+    steps: [
+      {
+        action: '1. 查 alert_level = 9 AND warehouse_id = 4（仅占全表 0.1%~0.5%）',
+        lanes: [
+          { label: '走 idx_alert_wh 二级索引', value: '二分定位 4 条缺货 SKU，回表 4 次瞬间结束（cost ≈ 1.4）', tone: 'ok' },
+          { label: '全表扫代价', value: '需要顺序扫完 4,000 行 ~1.55MB（cost ≈ 420）', tone: 'warn' }
+        ],
+        why: '选择率极低（<15%）时，精准走索引是压倒性的胜利。'
+      },
+      {
+        action: '2. 查 alert_level = 1（占全表 99.5% = 3,980 行）',
+        lanes: [
+          { label: '如果强走索引', value: '读 3,980 条索引 + 随机跳回聚簇页 3,980 次，成本远高于全表扫！', tone: 'danger' },
+          { label: 'CBO 理性选 Table scan + 直方图', value: '从第 1 页顺序连读 97 页完事（且 UPDATE HISTOGRAM 让占比统计精准不跑偏）', tone: 'ok' }
+        ],
+        why: '绝不轻易写死 FORCE INDEX；先刷新 ANALYZE TABLE 与直方图，让 CBO 基于真实分布做最优决策。'
+      }
+    ]
+  },
+  'db-idempotent-upsert': {
+    title: '支付回调 1 秒连发 4 次：为什么只有 UNIQUE KEY + 原子 Upsert 拦得住？',
+    subtitle: '追踪 Check-Then-Insert 竞态穿孔 vs MySQL 8 AS new_row 原子防重',
+    steps: [
+      {
+        action: '1. 反面做法：先 SELECT COUNT(*) == 0，再 INSERT 入账',
+        lanes: [
+          { label: '4 个并发请求同时判重', value: '在物理入库前全看到 count=0，集体放行！', tone: 'danger' },
+          { label: '结果', value: '连插多条记录 + 重复推进余额/订单，酿成 P0 重复入账资损！', tone: 'danger' }
+        ],
+        why: '应用层查与插之间永远存在微秒级时间差，在高并发下必然穿孔。'
+      },
+      {
+        action: '2. 物理底线：UNIQUE uk_event_id + ON DUPLICATE KEY UPDATE',
+        lanes: [
+          { label: '首次到达 (RowsAffected=1)', value: '原子占位成功 → 同一事务安全推进 orders.status = 1', tone: 'ok' },
+          { label: '重推回调 (RowsAffected=2)', value: '仅累加 seen_count，跳过入账流程直接返回 200 OK', tone: 'ok' }
+        ],
+        why: '记住：禁用会删旧插新改主键的 REPLACE INTO，改用 MySQL 8 行别名 AS new_row！'
+      }
+    ]
+  },
+  'db-long-tx-purge': {
+    title: '一个未提交的只读事务，如何卡住全库 Undo Purge 清理闸门？',
+    subtitle: '看清 History List 暴涨机制以及为何事务绝不准夹带 HTTP/Sleep',
+    steps: [
+      {
+        action: '1. 只读导出事务 txLeak 忘了 Commit/Rollback，同时扣库存事务夹带 250ms 休眠',
+        lanes: [
+          { label: 'txLeak 死拽老 ReadView', value: 'Purge 线程不敢回收此后全库所有旧 Undo 版本，History List 暴涨！', tone: 'danger' },
+          { label: '写事务夹带网络休眠', value: '行锁与连接被无端强占 250ms+，大促流量下瞬间堵死连接池', tone: 'danger' }
+        ],
+        why: '即使只读事务不加任何写锁，它持有的 ReadView 依然会锁死整库的 Undo 空间回收！'
+      },
+      {
+        action: '2. 重构事务边界 + 巡检 INNODB_TRX (trx_mysql_thread_id > 0)',
+        lanes: [
+          { label: '耗时调用全移出事务', value: '写事务只包极短 SQL（持有 < 5ms），只读查完立刻 Commit/Close', tone: 'ok' },
+          { label: '排障 SQL 排除 tid=0 系统线程', value: 'INNODB_TRX WHERE trx_mysql_thread_id > 0 精准告警悬挂长事务', tone: 'ok' }
+        ],
+        why: '好习惯是“事务外调外部、事务内只写库并快进快出”。'
+      }
+    ]
+  },
+  'db-batch-fsync': {
+    title: '大促铺货 50 倍提速秘诀：逐条 autocommit fsync vs 分批多值事务',
+    subtitle: '对比双 1 强持久模式下磁盘 fsync 与网络 RTT 的真实消耗差距',
+    steps: [
+      {
+        action: '1. 逐条 autocommit：循环 300 次 db.Exec("INSERT INTO skus ...")',
+        lanes: [
+          { label: '网络往返 & SQL 解析', value: '硬跑 300 次独立 RTT，每次都要重走认证与计划', tone: 'danger' },
+          { label: '磁盘刷盘 fsync', value: 'flush_log=1 下逼迫磁盘连续强刷 300 次，吞吐暴跌！', tone: 'danger' }
+        ],
+        why: '逐条写入时 InnoDB 的 Group Commit 机制毫无用武之地，每条都要干等磁盘物理完成。'
+      },
+      {
+        action: '2. 显式事务 + 每批 100 条多值 INSERT VALUES (...),(...)',
+        lanes: [
+          { label: '100 行合并为 1 次提交', value: '300 行只发 3 次多值语句，fsync 次数骤减近百倍！', tone: 'ok' },
+          { label: '安全零妥协', value: '依然死守双 1（flush_log=1 + sync_binlog=1）断电零丢失！', tone: 'ok' }
+        ],
+        why: '宁可用分批多值事务拉高吞吐，也绝不把核心交易库的 flush_log 降为 0 或 2！'
+      }
+    ]
+  },
+  'db-n-plus-one': {
+    title: '渲染 50 张商品卡发了 51 次 SQL？N+1 排查与批量聚合改写',
+    subtitle: '用 SHOW SESSION STATUS LIKE \'Questions\' 抓出循环查库，并避开 COUNT(*) 陷阱',
+    steps: [
+      {
+        action: '1. 循环懒查：查 50 个 spus 后，在 Go for 循环里查 50 次 skus',
+        lanes: [
+          { label: 'Questions 计数器暴涨', value: '1 次主查询 + 50 次循环子查询 = 51 次往返 RTT！', tone: 'danger' },
+          { label: '跨机房延迟累加', value: '单次 1.5ms 往返放大 51 倍，大促 QPS 直接击穿数据库连接池', tone: 'danger' }
+        ],
+        why: '循环体里的轻量点查在开发环境无感，上线后就是最常见的 QPS 放大器。'
+      },
+      {
+        action: '2. 合并重写：单条 LEFT JOIN + GROUP BY（或两步 IN 批量聚合）',
+        lanes: [
+          { label: 'Questions 压至 ≤ 3 次', value: '1 条 SQL 一次性汇总全部 50 款商品的 SKU 数与总库存', tone: 'ok' },
+          { label: 'COUNT(k.id) 防 0 错算', value: '对 0 SKU 预售品精准输出 0；多子表则用两次 IN + Go map 防笛卡尔翻倍', tone: 'ok' }
+        ],
+        why: '日常压测接口前，养成顺手核对 Questions 计数器的习惯能瞬间消灭 N+1。'
+      }
+    ]
+  },
+  'db-conn-pool': {
+    title: 'DB CPU 2% 却全站超时？Go database/sql 连接池泄漏与服务器参数核算',
+    subtitle: '追踪未写 defer rows.Close() 如何 4 个请求就榨干连接池',
+    steps: [
+      {
+        action: '1. 查完第 1 行早退 return，忘记关闭 *sql.Rows',
+        lanes: [
+          { label: 'MaxOpenConns=4 全部锁死', value: '前 4 次查询占住全部 TCP 连接不放（InUse=4）', tone: 'danger' },
+          { label: '后续 26 并发全部卡死超时', value: 'MySQL 闲着没事干，Go 侧却满屏 context deadline exceeded！', tone: 'danger' }
+        ],
+        why: '在 Go 中只有把 rows 迭代到最后 EOF 或显式调 rows.Close()，连接才算归还进空闲池。'
+      },
+      {
+        action: '2. defer rows.Close() + 配齐连接池四参数与 OS 上限',
+        lanes: [
+          { label: 'SetMaxOpenConns / IdleConns', value: '合理控上限防打爆 max_connections OOM，大 Idle 防 TIME_WAIT 风暴', tone: 'ok' },
+          { label: 'ConnMaxLifetime < wait_timeout', value: '定期淘汰半开连接，30 并发 0 超时且结束后 InUse == 0！', tone: 'ok' }
+        ],
+        why: '循环体内严禁直接写 defer rows.Close()，应抽成子函数或每轮末尾立即 Close。'
+      }
+    ]
+  },
+  'db-capstone-order': {
+    title: '小欢甄选 Go HTTP 商城服务：GET /shelf + POST /orders 全链路实战闭环',
+    subtitle: '一笔并发下单请求如何串联死锁防线、uk_req 幂等、快照固化、Outbox 与四方对账',
+    steps: [
+      {
+        action: '1. 读宽表与写事务预处理：GET /shelf 零 JOIN + POST /orders 升序排序',
+        lanes: [
+          { label: 'GET /shelf', value: '直查 CQRS 宽表 shelf_cards_read，极速吐出货架 JSON', tone: 'ok' },
+          { label: 'sort.Slice 按 SKU 升序', value: '把乱序 [2,1,3] 排成 [1,2,3]，构造无环等待图（0 AB-BA 死锁）', tone: 'ok' }
+        ],
+        why: '把加锁排序放在 BeginTx 之前处理好，从数学上封死并发交叉死锁。'
+      },
+      {
+        action: '2. 同事务 ACID 提交：uk_req 占位 → FOR UPDATE 锁库 → 快照/流水/Outbox',
+        lanes: [
+          { label: 'INSERT IGNORE 抢 uk_req', value: 'RowsAffected==0 幂等返回 200；库存不足 Rollback 自动清理占位单', tone: 'ok' },
+          { label: '财务四方 100% 守恒', value: 'orders 总额 == 扣减库存货值 == order_items 快照总额 == payment_ledger', tone: 'ok' }
+        ],
+        why: '扣库存、写订单、冻结历史单价快照、写财务流水与 Outbox 全在同一份 Redo Log 下共进退。'
+      }
+    ]
+  },
+  'db-capstone-tuning': {
+    title: '1.5 万行 orders 慢 SQL 手术与 14 表生产 my.cnf 基线总交付',
+    subtitle: '联合覆盖索引 + Keyset 游标 + 函数索引一键压灭全表扫与 filesort',
+    steps: [
+      {
+        action: '1. 改造前：Q1 商户翻页 + Q2 邮箱搜单双双全表扫 15,000 行',
+        lanes: [
+          { label: 'Q1: OFFSET 200 + filesort', value: '缺联合索引，扫全表后在内存硬排序再扔掉前 200 条！', tone: 'danger' },
+          { label: 'Q2: WHERE LOWER(buyer_email)', value: '对列套 LOWER() 破坏顺序，逼迫全表逐行转小写！', tone: 'danger' }
+        ],
+        why: 'EXPLAIN FORMAT=TREE 一眼抓住 Table scan、Sort 和 offset 三大性能杀手。'
+      },
+      {
+        action: '2. 手术方案：覆盖联合索引 + Keyset 游标 + ((LOWER(buyer_email))) 函数索引',
+        lanes: [
+          { label: 'idx_list_cover + id < cursor', value: '(tenant_id, status, id, total_cents, created_at) 消灭回表、排序与 OFFSET！', tone: 'ok' },
+          { label: 'idx_lower_email + ANALYZE', value: 'Q2 精准点查 1 行！最后交付 14 表架构与 16GB SSD my.cnf 基线', tone: 'ok' }
+        ],
+        why: '所有慢 SQL 优化必须同时过两关：结果业务正确性 + EXPLAIN 执行计划达标。'
       }
     ]
   }

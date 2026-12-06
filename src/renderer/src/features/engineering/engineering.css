@@ -1196,3 +1196,136 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* 本节固定产出与 14 表演进图谱 */
+.learning-deliverable-card {
+  padding: 18px 20px;
+  background: #f5f9f6;
+  border: 1px solid #d5e3d9;
+  border-left: 4px solid #2b6f47;
+  border-radius: 10px;
+}
+.learning-deliverable-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.learning-deliverable-inherited {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: #365040;
+}
+.learning-deliverable-count {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #e2f0e6;
+  color: #205737;
+  white-space: nowrap;
+}
+.learning-deliverable-list {
+  list-style: none;
+  margin: 14px 0 12px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.learning-deliverable-item {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: #2c4335;
+}
+.learning-deliverable-item code {
+  font-family: "SFMono-Regular", Menlo, monospace;
+  font-size: 12px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #fff;
+  border: 1px solid #d7e3da;
+  color: #1f4d32;
+}
+.learning-action-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.learning-action-badge.is-add { background: #dff2e5; color: #1c5b36; }
+.learning-action-badge.is-evolve { background: #fff1dc; color: #8c5218; }
+.learning-action-badge.is-index { background: #e5effa; color: #1f4e79; }
+.learning-action-badge.is-service { background: #efe9fa; color: #543280; }
+.learning-deliverable-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 10px;
+  border-top: 1px dashed #cfe0d4;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: #3f5848;
+}
+.learning-schema-map {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #e1ece4;
+}
+.learning-schema-chip {
+  font-family: "SFMono-Regular", Menlo, monospace;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  border: 1px dashed #cddbd1;
+  color: #829689;
+  background: #f8fbf9;
+}
+.learning-schema-chip.is-active {
+  border-style: solid;
+  border-color: #b7d3c0;
+  background: #ebf5ee;
+  color: #245739;
+}
+.learning-schema-chip.is-touched {
+  border-color: #2b6f47;
+  background: #2b6f47;
+  color: #fff;
+  font-weight: 600;
+}
+
+.learning-base-schema {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  background: #f4f8f5;
+  border: 1px solid #d8e5dc;
+  border-radius: 8px;
+}
+.learning-base-schema summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  color: #2a593d;
+}
+.learning-base-schema pre {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  background: #fff;
+  border: 1px solid #dce6df;
+  border-radius: 6px;
+  overflow: auto;
+  max-height: 260px;
+  font-family: "SFMono-Regular", Menlo, monospace;
+  font-size: 11.5px;
+  line-height: 1.6;
+}

@@ -74,6 +74,7 @@ func main() {
         if failed { os.Exit(2) }
         return
     }
+    if err := initBaseSchema(ctx, db); err != nil { fmt.Fprintln(os.Stderr, "初始化基线表结构失败:", err); os.Exit(1) }
     if err := run(ctx, db); err != nil { fmt.Fprintln(os.Stderr, "运行失败:", err); os.Exit(1) }
 }
 `;

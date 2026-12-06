@@ -226,6 +226,15 @@ export function ExperimentPanel({ lesson, code, mode, environment, busy, elapsed
       </details>
     ) : null}
 
+    {isMysql && lesson.baseSchema?.trim() ? (
+      <details className="learning-base-schema">
+        <summary>
+          <span>查看本节自动继承的前置表结构（schema_base.sql · 沙箱已预建，可直接查询/INSERT/ALTER）</span>
+        </summary>
+        <pre>{lesson.baseSchema}</pre>
+      </details>
+    ) : null}
+
     <div className="learning-editor-shell">
       <label className="learning-code-label" htmlFor="learning-go-code">
         <span>run.go · {mode === 'example' ? '标准示例' : '待修复业务代码'}</span>

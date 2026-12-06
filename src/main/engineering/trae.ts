@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { screen, shell, systemPreferences, type BrowserWindow, type Rectangle } from 'electron';
 import type { LearningMode, OpenInTraeResult } from '@shared/contracts/engineering';
 import type { LearningLesson } from '@shared/engineering/course';
-import { verifierSource } from './go-source';
+import { baseSchemaSource, verifierSource } from './go-source';
 import goMod from './lab.go.mod?raw';
 import goSum from './lab.go.sum?raw';
 
@@ -378,7 +378,7 @@ func printTableSnapshot(ctx context.Context, db *sql.DB) {
 			ROUND(COALESCE(t.DATA_LENGTH, 0)/1024, 1), ROUND(COALESCE(t.INDEX_LENGTH, 0)/1024, 1)
 		FROM information_schema.TABLES t
 		WHERE t.TABLE_SCHEMA = 'lab' AND t.TABLE_TYPE = 'BASE TABLE'
-		ORDER BY t.TABLE_NAME LIMIT 12\`)
+		ORDER BY t.TABLE_NAME LIMIT 24\`)
 	if err != nil {
 		return
 	}
@@ -455,6 +455,11 @@ func main() {
 	}
 	defer db.Close()
 
+	if err := initBaseSchema(ctx, db); err != nil {
+		fmt.Fprintln(os.Stderr, "\\n初始化前序商城基线表结构失败:", err)
+		os.Exit(1)
+	}
+
 	fmt.Println("=== 1. 运行 run.go ===")
 	if err := run(ctx, db); err != nil {
 		fmt.Fprintln(os.Stderr, "\\n运行失败:", err)
@@ -501,6 +506,13 @@ function buildTraeReadme(lesson: LearningLesson, mode: LearningMode): string {
     ? '`main.go` 会自动克隆隔离的本机 MySQL (InnoDB) 实例（Unix Socket 通信、不占用 3306 端口、退出自动清理），执行你编辑的 `run.go` 并自动运行 `verify.go` 输出逐项验收结果与 InnoDB 表/索引快照。'
     : '`main.go` 会自动拉起一个专属的临时本机 `redis-server`（不占用 6379 端口、退出自动清理），执行你编辑的 `run.go` 并自动运行 `verify.go` 输出逐项验收结果与 Redis 键值快照。';
 
+  const deliverableBlock = lesson.deliverable
+    ? `\n## 本节演进与固定产出\n\n- **承接基线**：${lesson.deliverable.inherited}\n${lesson.deliverable.items.map(item => `- **${item.target}**：${item.detail}`).join('\n')}\n- **服务层产出**：${lesson.deliverable.serviceOutput}\n- **验收目标**：${lesson.deliverable.verificationGoal}\n`
+    : '';
+  const baseSchemaFileHint = lesson.baseSchema?.trim()
+    ? '\n- `schema_base.sql` / `schema_base.go`：前序章节已建成的「小欢甄选」基线表结构（运行前自动初始化）'
+    : '';
+
   return `# ${lesson.title}
 
 - **所属模块**：${lesson.module}
@@ -516,7 +528,7 @@ go run .
 \`\`\`
 
 > ${engineSummary}
-
+${deliverableBlock}
 ## 真实问题场景
 
 **${lesson.scenario.title}**
@@ -537,7 +549,7 @@ ${hints}
 
 - \`run.go\`：**你需要编辑的业务代码文件**
 - \`main.go\`：零配置环境引导器（自动启停临时引擎 + 执行验收）
-- \`verify.go\`：本节自动化验收脚本
+- \`verify.go\`：本节自动化验收脚本${baseSchemaFileHint}
 `;
 }
 
@@ -563,6 +575,12 @@ export async function prepareTraeProject(options: {
     join(dir, 'main.go'),
     lesson.engine === 'mysql' ? buildMysqlTraeMainGo(lesson, runtimeRoot) : buildRedisTraeMainGo(lesson)
   );
+  if (lesson.engine === 'mysql') {
+    await writeFile(join(dir, 'schema_base.go'), baseSchemaSource(lesson));
+    if (lesson.baseSchema?.trim()) {
+      await writeFile(join(dir, 'schema_base.sql'), `-- 继承自前序章节的「小欢甄选」基线表结构\n\n${lesson.baseSchema.trim()}\n`);
+    }
+  }
   await writeFile(join(dir, 'verify.go'), verifierSource(lesson));
   await writeFile(join(dir, 'README.md'), buildTraeReadme(lesson, mode));
 

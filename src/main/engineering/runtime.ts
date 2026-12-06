@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { learningCheckSchema, type LearningEnvironment, type LearningResult, type LearningMode } from '@shared/contracts/engineering';
 import type { LearningLesson } from '@shared/engineering/course';
-import { entrySourceFor, verifierSource } from './go-source';
+import { baseSchemaSource, entrySourceFor, verifierSource } from './go-source';
 import goMod from './lab.go.mod?raw';
 import goSum from './lab.go.sum?raw';
 
@@ -387,7 +387,7 @@ export function createLearningRuntime(root: string) {
       FROM information_schema.TABLES t
       WHERE t.TABLE_SCHEMA = 'lab' AND t.TABLE_TYPE = 'BASE TABLE'
       ORDER BY t.TABLE_NAME
-      LIMIT 12;
+      LIMIT 24;
     `;
     const res = await command(mysqlCli, ['--no-defaults', `--socket=${socket}`, '-u', 'root', '-N', '-B', 'lab', '-e', sql], directory, 3000);
     if (res.code !== 0) return '';
@@ -509,6 +509,7 @@ export function createLearningRuntime(root: string) {
 
       await writeFile(join(directory, 'run.go'), code);
       await writeFile(join(directory, 'entry.go'), entrySourceFor('mysql'));
+      await writeFile(join(directory, 'schema_base.go'), baseSchemaSource(lesson));
       await writeFile(join(directory, 'verify.go'), verifierSource(lesson));
 
       // 并行：编译 Go 实验代码 + APFS 写时复制克隆干净的 MySQL InnoDB 模板目录。
